@@ -2,7 +2,39 @@ const express = require('express');
 const { body, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
+const { recommendTimeSlot } = require('../services/recommendationService');
 const router = express.Router();
+
+const createNotificationsForEventUpdate = async (eventId, title, message) => {
+    const [participants] = await pool.execute(
+        'SELECT user_id FROM participants WHERE event_id = ?',
+        [eventId]
+    );
+
+    if (participants.length === 0) {
+        return 0;
+    }
+
+    const notificationsData = participants.map((participant) => ([
+        `notification_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        participant.user_id,
+        eventId,
+        'event_update',
+        title,
+        message
+    ]));
+
+    const placeholders = notificationsData.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+    const flatValues = notificationsData.flat();
+
+    await pool.query(
+        `INSERT INTO notifications (notification_id, user_id, event_id, category, title, message)
+         VALUES ${placeholders}`,
+        flatValues
+    );
+
+    return notificationsData.length;
+};
 
 // Test route to check if events endpoint works
 router.get('/test', async (req, res) => {
@@ -261,7 +293,11 @@ router.put('/:eventId', authenticate, authorize('admin', 'organizer'), async (re
             organizer,
             whatsapp_group,
             payment_amount,
-            event_type
+            event_type,
+            venue,
+            event_date,
+            start_time,
+            end_time
         } = req.body;
 
         // Check if event exists and user has permission
@@ -316,6 +352,20 @@ router.put('/:eventId', authenticate, authorize('admin', 'organizer'), async (re
             }
         }
 
+        const updatedFields = {
+            event_name: event_name || events[0].event_name,
+            banner_url: banner_url !== undefined ? banner_url : events[0].banner_url,
+            long_description: long_description || events[0].long_description,
+            organizer: organizer || events[0].organizer,
+            whatsapp_group: whatsapp_group !== undefined ? whatsapp_group : events[0].whatsapp_group,
+            payment_amount: payment_amount !== undefined ? payment_amount : events[0].payment_amount,
+            event_type: event_type || events[0].event_type,
+            venue: venue !== undefined ? venue : events[0].venue,
+            event_date: event_date !== undefined ? event_date : events[0].event_date,
+            start_time: start_time !== undefined ? start_time : events[0].start_time,
+            end_time: end_time !== undefined ? end_time : events[0].end_time
+        };
+
         await pool.execute(
             `UPDATE events 
              SET event_name = ?, banner_url = ?, long_description = ?, organizer = ?, 
@@ -323,17 +373,17 @@ router.put('/:eventId', authenticate, authorize('admin', 'organizer'), async (re
                  venue = ?, event_date = ?, start_time = ?, end_time = ?, updated_at = NOW()
              WHERE event_id = ?`,
             [
-                event_name || events[0].event_name,
-                banner_url !== undefined ? banner_url : events[0].banner_url,
-                long_description || events[0].long_description,
-                organizer || events[0].organizer,
-                whatsapp_group !== undefined ? whatsapp_group : events[0].whatsapp_group,
-                payment_amount !== undefined ? payment_amount : events[0].payment_amount,
-                event_type || events[0].event_type,
-                venue !== undefined ? venue : events[0].venue,
-                event_date !== undefined ? event_date : events[0].event_date,
-                start_time !== undefined ? start_time : events[0].start_time,
-                end_time !== undefined ? end_time : events[0].end_time,
+                updatedFields.event_name,
+                updatedFields.banner_url,
+                updatedFields.long_description,
+                updatedFields.organizer,
+                updatedFields.whatsapp_group,
+                updatedFields.payment_amount,
+                updatedFields.event_type,
+                updatedFields.venue,
+                updatedFields.event_date,
+                updatedFields.start_time,
+                updatedFields.end_time,
                 eventId
             ]
         );
@@ -343,10 +393,25 @@ router.put('/:eventId', authenticate, authorize('admin', 'organizer'), async (re
             [eventId]
         );
 
+        const changedKeys = [];
+        Object.keys(updatedFields).forEach((key) => {
+            if (updatedFields[key]?.toString() !== String(events[0][key] || '')) {
+                changedKeys.push(key.replace('_', ' '));
+            }
+        });
+
+        let notificationsSent = 0;
+        if (changedKeys.length > 0) {
+            const title = `Event updated: ${updatedFields.event_name}`;
+            const message = `Organizer updated the ${changedKeys.join(', ')}. Please review the latest schedule.`;
+            notificationsSent = await createNotificationsForEventUpdate(eventId, title, message);
+        }
+
         res.json({
             success: true,
             message: 'Event updated successfully',
-            event: updatedEvent[0]
+            event: updatedEvent[0],
+            notifications_sent: notificationsSent
         });
     } catch (error) {
         console.error('Update event error:', error);
@@ -438,6 +503,35 @@ router.post('/:eventId/like', authenticate, async (req, res) => {
         res.status(500).json({ 
             success: false, 
             message: 'Server error' 
+        });
+    }
+});
+
+// AI-powered recommendation for ideal event slot
+router.post('/recommend-slot', authenticate, authorize('organizer', 'admin'), [
+    body('department').trim().notEmpty()
+], async (req, res) => {
+    try {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ success: false, errors: errors.array() });
+        }
+
+        const { department, preferred_date } = req.body;
+        const recommendation = await recommendTimeSlot({
+            department,
+            preferredDate: preferred_date
+        });
+
+        res.json({
+            success: true,
+            recommendation
+        });
+    } catch (error) {
+        console.error('Recommendation error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Failed to generate recommendation'
         });
     }
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Container,
   Paper,
@@ -9,7 +9,14 @@ import {
   Alert,
   Grid,
   Avatar,
+  List,
+  ListItem,
+  ListItemText,
+  IconButton,
+  Divider,
 } from '@mui/material';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { useAuth } from '../hooks/useAuth';
@@ -27,6 +34,29 @@ const Profile = () => {
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+
+  useEffect(() => {
+    if (user) {
+      fetchNotifications();
+    }
+  }, [user]);
+
+  const fetchNotifications = async () => {
+    if (!user) return;
+    setNotificationsLoading(true);
+    try {
+      const response = await axios.get(`${API_URL}/notifications`);
+      if (response.data.success) {
+        setNotifications(response.data.notifications);
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to load notifications');
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
 
   const handleChange = (e) => {
     setFormData({
@@ -52,6 +82,30 @@ const Profile = () => {
       toast.error(error.response?.data?.message || 'Failed to update profile');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const markNotificationRead = async (notificationId) => {
+    try {
+      await axios.put(`${API_URL}/notifications/${notificationId}/read`);
+      setNotifications((prev) =>
+        prev.map((notification) =>
+          notification.notification_id === notificationId
+            ? { ...notification, is_read: 1 }
+            : notification
+        )
+      );
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to update notification');
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    try {
+      await axios.put(`${API_URL}/notifications/mark-all/read`);
+      setNotifications((prev) => prev.map((notification) => ({ ...notification, is_read: 1 })));
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to mark notifications');
     }
   };
 
@@ -145,6 +199,60 @@ const Profile = () => {
           >
             {loading ? 'Updating...' : 'Update Profile'}
           </Button>
+        </Box>
+
+        <Divider sx={{ my: 4 }} />
+
+        <Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+            <Typography variant="h5">Notifications</Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<DoneAllIcon />}
+              onClick={markAllNotificationsRead}
+              disabled={notificationsLoading || notifications.length === 0}
+            >
+              Mark all as read
+            </Button>
+          </Box>
+
+          {notificationsLoading ? (
+            <Typography>Loading notifications...</Typography>
+          ) : notifications.length === 0 ? (
+            <Alert severity="info">You&apos;re all caught up. No notifications yet.</Alert>
+          ) : (
+            <List sx={{ maxHeight: 320, overflowY: 'auto' }}>
+              {notifications.map((notification) => (
+                <ListItem
+                  key={notification.notification_id}
+                  sx={{
+                    bgcolor: notification.is_read ? 'background.paper' : 'primary.light',
+                    borderRadius: 1,
+                    mb: 1,
+                  }}
+                  secondaryAction={
+                    !notification.is_read && (
+                      <IconButton
+                        edge="end"
+                        aria-label="mark as read"
+                        onClick={() => markNotificationRead(notification.notification_id)}
+                      >
+                        <MarkEmailReadIcon />
+                      </IconButton>
+                    )
+                  }
+                >
+                  <ListItemText
+                    primary={notification.title}
+                    secondary={`${notification.message} • ${new Date(
+                      notification.created_at
+                    ).toLocaleString()}`}
+                  />
+                </ListItem>
+              ))}
+            </List>
+          )}
         </Box>
       </Paper>
     </Container>

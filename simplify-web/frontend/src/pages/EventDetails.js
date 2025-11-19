@@ -12,18 +12,15 @@ import {
   Alert,
   Grid,
   IconButton,
+  MenuItem,
+  Stack,
 } from '@mui/material';
-import {
-  Favorite,
-  FavoriteBorder,
-  People,
-  CalendarToday,
-  Person,
-} from '@mui/icons-material';
+import { Favorite, FavoriteBorder, People } from '@mui/icons-material';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { useAuth } from '../hooks/useAuth';
 import { format } from 'date-fns';
+import { DEPARTMENTS, VENUES } from '../constants/eventOptions';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
@@ -39,6 +36,11 @@ const EventDetails = () => {
     college_name: '',
   });
   const [isRegistered, setIsRegistered] = useState(false);
+  const [updateData, setUpdateData] = useState(null);
+  const [updating, setUpdating] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState('');
+  const [recommendation, setRecommendation] = useState(null);
+  const [recommending, setRecommending] = useState(false);
 
   useEffect(() => {
     fetchEventDetails();
@@ -51,12 +53,94 @@ const EventDetails = () => {
         setEvent(response.data.event);
         setIsLiked(response.data.event.isLiked || false);
         checkRegistration();
+        setUpdateData({
+          event_name: response.data.event.event_name || '',
+          long_description: response.data.event.long_description || '',
+          organizer: response.data.event.organizer || '',
+          event_type: response.data.event.event_type || 'general',
+          payment_amount: response.data.event.payment_amount || 0,
+          venue: response.data.event.venue || '',
+          event_date: response.data.event.event_date
+            ? response.data.event.event_date.substring(0, 10)
+            : '',
+          start_time: response.data.event.start_time
+            ? response.data.event.start_time.substring(0, 5)
+            : '',
+          end_time: response.data.event.end_time ? response.data.event.end_time.substring(0, 5) : '',
+        });
       }
     } catch (error) {
       toast.error('Failed to load event details');
       navigate('/events');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const canManageEvent =
+    isAuthenticated && (user?.role === 'admin' || user?.user_id === event?.posted_by);
+
+  const handleUpdateChange = (e) => {
+    setUpdateData({
+      ...updateData,
+      [e.target.name]: e.target.value,
+    });
+    setUpdateMessage('');
+    setRecommendation(null);
+  };
+
+  const handleEventUpdate = async (e) => {
+    e.preventDefault();
+    if (!updateData) return;
+    if (updateData.start_time >= updateData.end_time) {
+      setUpdateMessage('End time must be after start time.');
+      return;
+    }
+    setUpdating(true);
+    try {
+      const response = await axios.put(`${API_URL}/events/${eventId}`, {
+        ...updateData,
+        payment_amount: parseFloat(updateData.payment_amount) || 0,
+      });
+      if (response.data.success) {
+        setUpdateMessage('Event updated successfully and participants have been notified.');
+        toast.success('Event updated!');
+        fetchEventDetails();
+      }
+    } catch (err) {
+      setUpdateMessage(err.response?.data?.message || 'Failed to update event.');
+      toast.error(err.response?.data?.message || 'Failed to update event.');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const handleUpdateRecommendation = async () => {
+    if (!updateData?.organizer) {
+      toast.info('Select a department before requesting a recommendation.');
+      return;
+    }
+    setRecommending(true);
+    try {
+      const response = await axios.post(`${API_URL}/events/recommend-slot`, {
+        department: updateData.organizer,
+        preferred_date: updateData.event_date || null,
+      });
+      if (response.data.success) {
+        const suggestion = response.data.recommendation;
+        setUpdateData((prev) => ({
+          ...prev,
+          event_date: suggestion.event_date,
+          start_time: suggestion.start_time,
+          end_time: suggestion.end_time,
+        }));
+        setRecommendation(suggestion);
+        toast.success('Recommendation applied.');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch recommendation');
+    } finally {
+      setRecommending(false);
     }
   };
 
@@ -142,12 +226,6 @@ const EventDetails = () => {
       <Grid container spacing={4}>
         <Grid item xs={12} md={8}>
           <Card>
-            <Box
-              component="img"
-              src={event.banner_url || 'https://via.placeholder.com/800x400'}
-              alt={event.event_name}
-              sx={{ width: '100%', maxHeight: 400, objectFit: 'cover' }}
-            />
             <CardContent>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
                 <Typography variant="h4" component="h1">
@@ -183,6 +261,185 @@ const EventDetails = () => {
 
             </CardContent>
           </Card>
+
+          {canManageEvent && updateData && (
+            <Card sx={{ mt: 3 }}>
+              <CardContent>
+                <Typography variant="h5" gutterBottom>
+                  Update Event Details
+                </Typography>
+                {updateMessage && (
+                  <Alert severity={updateMessage.includes('successfully') ? 'success' : 'error'} sx={{ mb: 2 }}>
+                    {updateMessage}
+                  </Alert>
+                )}
+                {recommendation && (
+                  <Alert severity="info" sx={{ mb: 2 }}>
+                    Recommendation: {recommendation.humanized_date} ({recommendation.start_time} -{' '}
+                    {recommendation.end_time}). {recommendation.reason}
+                  </Alert>
+                )}
+                <Box component="form" onSubmit={handleEventUpdate}>
+                  <TextField
+                    fullWidth
+                    label="Event Name"
+                    name="event_name"
+                    value={updateData.event_name}
+                    onChange={handleUpdateChange}
+                    required
+                    margin="normal"
+                  />
+                  <TextField
+                    fullWidth
+                    label="Description"
+                    name="long_description"
+                    value={updateData.long_description}
+                    onChange={handleUpdateChange}
+                    required
+                    multiline
+                    rows={4}
+                    margin="normal"
+                  />
+                  <TextField
+                    fullWidth
+                    select
+                    label="Department/Organizer"
+                    name="organizer"
+                    value={updateData.organizer}
+                    onChange={handleUpdateChange}
+                    required
+                    margin="normal"
+                    SelectProps={{ displayEmpty: true }}
+                    InputLabelProps={{ shrink: true }}
+                  >
+                    <MenuItem value="" disabled>
+                      Select department
+                    </MenuItem>
+                    {DEPARTMENTS.map((dept) => (
+                      <MenuItem key={dept} value={dept}>
+                        {dept}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <TextField
+                    fullWidth
+                    select
+                    label="Event Type"
+                    name="event_type"
+                    value={updateData.event_type}
+                    onChange={handleUpdateChange}
+                    margin="normal"
+                  >
+                    <MenuItem value="general">General</MenuItem>
+                    <MenuItem value="competition">Competition</MenuItem>
+                    <MenuItem value="workshop">Workshop</MenuItem>
+                    <MenuItem value="festival">Festival</MenuItem>
+                    <MenuItem value="seminar">Seminar</MenuItem>
+                    <MenuItem value="conference">Conference</MenuItem>
+                  </TextField>
+                  <TextField
+                    fullWidth
+                    label="Payment Amount (₹)"
+                    name="payment_amount"
+                    type="number"
+                    value={updateData.payment_amount}
+                    onChange={handleUpdateChange}
+                    margin="normal"
+                    inputProps={{ min: 0, step: 0.01 }}
+                  />
+                  <TextField
+                    fullWidth
+                    select
+                    label="Venue"
+                    name="venue"
+                    value={updateData.venue}
+                    onChange={handleUpdateChange}
+                    required
+                    margin="normal"
+                    SelectProps={{ displayEmpty: true }}
+                    InputLabelProps={{ shrink: true }}
+                  >
+                    <MenuItem value="" disabled>
+                      Select venue
+                    </MenuItem>
+                    {VENUES.map((venue) => (
+                      <MenuItem key={venue} value={venue}>
+                        {venue}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mt: 2 }}>
+                    <TextField
+                      fullWidth
+                      label="Event Date"
+                      name="event_date"
+                      type="date"
+                      value={updateData.event_date}
+                      onChange={handleUpdateChange}
+                      required
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <Button
+                      variant="outlined"
+                      onClick={handleUpdateRecommendation}
+                      disabled={recommending}
+                      sx={{ minWidth: 200 }}
+                    >
+                      {recommending ? 'Analyzing...' : 'Suggest Ideal Slot'}
+                    </Button>
+                  </Stack>
+                  <Box sx={{ display: 'flex', gap: 2, mt: 2 }}>
+                    <TextField
+                      fullWidth
+                      label="Start Time"
+                      name="start_time"
+                      type="time"
+                      value={updateData.start_time}
+                      onChange={handleUpdateChange}
+                      required
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      fullWidth
+                      label="End Time"
+                      name="end_time"
+                      type="time"
+                      value={updateData.end_time}
+                      onChange={handleUpdateChange}
+                      required
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  </Box>
+                  <Box sx={{ display: 'flex', gap: 2, mt: 3 }}>
+                    <Button type="submit" variant="contained" disabled={updating} sx={{ flex: 1 }}>
+                      {updating ? 'Saving...' : 'Save Changes'}
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      sx={{ flex: 1 }}
+                      onClick={() => {
+                        setUpdateData({
+                          event_name: event.event_name || '',
+                          long_description: event.long_description || '',
+                          organizer: event.organizer || '',
+                          event_type: event.event_type || 'general',
+                          payment_amount: event.payment_amount || 0,
+                          venue: event.venue || '',
+                          event_date: event.event_date ? event.event_date.substring(0, 10) : '',
+                          start_time: event.start_time ? event.start_time.substring(0, 5) : '',
+                          end_time: event.end_time ? event.end_time.substring(0, 5) : '',
+                        });
+                        setRecommendation(null);
+                        setUpdateMessage('');
+                      }}
+                    >
+                      Reset
+                    </Button>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          )}
         </Grid>
 
         <Grid item xs={12} md={4}>

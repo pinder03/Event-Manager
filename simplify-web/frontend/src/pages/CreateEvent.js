@@ -9,9 +9,11 @@ import {
   Box,
   Alert,
   MenuItem,
+  Stack,
 } from '@mui/material';
 import axios from 'axios';
 import { toast } from 'react-toastify';
+import { DEPARTMENTS, VENUES } from '../constants/eventOptions';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
@@ -23,7 +25,6 @@ const CreateEvent = () => {
     organizer: '',
     payment_amount: '',
     event_type: 'general',
-    banner_url: '',
     venue: '',
     event_date: '',
     start_time: '',
@@ -31,6 +32,8 @@ const CreateEvent = () => {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [recommendation, setRecommendation] = useState(null);
+  const [recommending, setRecommending] = useState(false);
 
   const handleChange = (e) => {
     setFormData({
@@ -38,6 +41,9 @@ const CreateEvent = () => {
       [e.target.name]: e.target.value,
     });
     setError('');
+    if (recommendation) {
+      setRecommendation(null);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -82,6 +88,35 @@ const CreateEvent = () => {
     }
   };
 
+  const handleRecommendation = async () => {
+    if (!formData.organizer) {
+      toast.info('Select a department/organizer before asking for a recommendation.');
+      return;
+    }
+    setRecommending(true);
+    try {
+      const response = await axios.post(`${API_URL}/events/recommend-slot`, {
+        department: formData.organizer,
+        preferred_date: formData.event_date || null,
+      });
+      if (response.data.success) {
+        const suggestion = response.data.recommendation;
+        setFormData((prev) => ({
+          ...prev,
+          event_date: suggestion.event_date,
+          start_time: suggestion.start_time,
+          end_time: suggestion.end_time,
+        }));
+        setRecommendation(suggestion);
+        toast.success('Ideal time slot suggested!');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch recommendation');
+    } finally {
+      setRecommending(false);
+    }
+  };
+
   return (
     <Container maxWidth="md" sx={{ py: 4 }}>
       <Paper elevation={3} sx={{ p: 4 }}>
@@ -120,15 +155,26 @@ const CreateEvent = () => {
 
           <TextField
             fullWidth
+            select
             label="Department/Organizer"
             name="organizer"
             value={formData.organizer}
             onChange={handleChange}
             required
             margin="normal"
-            placeholder="e.g., Computer Science Department, Electronics Department"
-            helperText="Which department is organizing this event?"
-          />
+            SelectProps={{ displayEmpty: true }}
+            InputLabelProps={{ shrink: true }}
+            helperText="Select the department responsible for this event"
+          >
+            <MenuItem value="" disabled>
+              Select department
+            </MenuItem>
+            {DEPARTMENTS.map((dept) => (
+              <MenuItem key={dept} value={dept}>
+                {dept}
+              </MenuItem>
+            ))}
+          </TextField>
 
           <TextField
             fullWidth
@@ -149,16 +195,6 @@ const CreateEvent = () => {
 
           <TextField
             fullWidth
-            label="Banner URL"
-            name="banner_url"
-            value={formData.banner_url}
-            onChange={handleChange}
-            margin="normal"
-            placeholder="https://example.com/image.jpg"
-          />
-
-          <TextField
-            fullWidth
             label="Payment Amount (₹)"
             name="payment_amount"
             type="number"
@@ -170,32 +206,52 @@ const CreateEvent = () => {
 
           <TextField
             fullWidth
+            select
             label="Venue"
             name="venue"
             value={formData.venue}
             onChange={handleChange}
             required
             margin="normal"
-            placeholder="e.g., Main Auditorium, Seminar Hall, Sports Complex"
-            helperText="Enter the venue where the event will take place"
-          />
+            SelectProps={{ displayEmpty: true }}
+            InputLabelProps={{ shrink: true }}
+            helperText="Choose an available venue on campus"
+          >
+            <MenuItem value="" disabled>
+              Select venue
+            </MenuItem>
+            {VENUES.map((venue) => (
+              <MenuItem key={venue} value={venue}>
+                {venue}
+              </MenuItem>
+            ))}
+          </TextField>
 
-          <TextField
-            fullWidth
-            label="Event Date"
-            name="event_date"
-            type="date"
-            value={formData.event_date}
-            onChange={handleChange}
-            required
-            margin="normal"
-            InputLabelProps={{
-              shrink: true,
-            }}
-            inputProps={{
-              min: new Date().toISOString().split('T')[0],
-            }}
-          />
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mt: 2 }}>
+            <TextField
+              fullWidth
+              label="Event Date"
+              name="event_date"
+              type="date"
+              value={formData.event_date}
+              onChange={handleChange}
+              required
+              InputLabelProps={{
+                shrink: true,
+              }}
+              inputProps={{
+                min: new Date().toISOString().split('T')[0],
+              }}
+            />
+            <Button
+              variant="outlined"
+              onClick={handleRecommendation}
+              disabled={recommending}
+              sx={{ minWidth: 200 }}
+            >
+              {recommending ? 'Analyzing...' : 'Suggest Ideal Slot'}
+            </Button>
+          </Stack>
 
           <Box sx={{ display: 'flex', gap: 2 }}>
             <TextField
@@ -232,6 +288,14 @@ const CreateEvent = () => {
               }}
             />
           </Box>
+
+          {recommendation && (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              Recommended for {recommendation.department} on{' '}
+              <strong>{recommendation.humanized_date}</strong> ({recommendation.start_time} -{' '}
+              {recommendation.end_time}). Reason: {recommendation.reason}
+            </Alert>
+          )}
 
           <Box sx={{ display: 'flex', gap: 2, mt: 3 }}>
             <Button

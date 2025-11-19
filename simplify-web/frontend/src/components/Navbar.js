@@ -17,7 +17,6 @@ import {
   Person,
   ExitToApp,
   Add,
-  Leaderboard,
   Search,
 } from '@mui/icons-material';
 import { useAuth } from '../hooks/useAuth';
@@ -54,14 +53,6 @@ const Navbar = () => {
           </Button>
           <Button color="inherit" component={Link} to="/events" startIcon={<Event />}>
             Events
-          </Button>
-          <Button
-            color="inherit"
-            component={Link}
-            to="/leaderboard"
-            startIcon={<Leaderboard />}
-          >
-            Leaderboard
           </Button>
           <Button color="inherit" component={Link} to="/search" startIcon={<Search />}>
             Search

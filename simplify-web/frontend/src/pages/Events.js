@@ -5,7 +5,6 @@ import {
   Grid,
   Card,
   CardContent,
-  CardMedia,
   CardActions,
   Button,
   Box,
@@ -93,12 +92,6 @@ const Events = () => {
         {filteredEvents.map((event) => (
           <Grid item xs={12} sm={6} md={4} key={event.event_id}>
             <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-              <CardMedia
-                component="img"
-                height="200"
-                image={event.banner_url || 'https://via.placeholder.com/400x200'}
-                alt={event.event_name}
-              />
               <CardContent sx={{ flexGrow: 1 }}>
                 <Typography variant="h6" component="h2" gutterBottom>
                   {event.event_name}

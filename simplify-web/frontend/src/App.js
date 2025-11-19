@@ -15,7 +15,6 @@ import Events from './pages/Events';
 import EventDetails from './pages/EventDetails';
 import CreateEvent from './pages/CreateEvent';
 import MyRegistrations from './pages/MyRegistrations';
-import Leaderboard from './pages/Leaderboard';
 import Profile from './pages/Profile';
 import Search from './pages/Search';
 
@@ -59,8 +58,6 @@ function App() {
                 </PrivateRoute>
               }
             />
-            <Route path="/leaderboard" element={<Leaderboard />} />
-            <Route path="/leaderboard/:eventId" element={<Leaderboard />} />
             <Route
               path="/profile"
               element={
